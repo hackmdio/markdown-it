@@ -8,6 +8,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [14.2.1] - Unreleased
 ### Fixed
+- Positions of table cells (`th_open`/`td_open`, `inline`, `th_close`/`td_close`)
+  in rows without a leading or trailing `|`. Without a leading `|`, every
+  cell was one character too far right (`a | b` put the second `th_open` on
+  the space after `|`); the first open token now sits at the start of its
+  cell with `size` 0. Without a trailing `|`, the last close token had
+  `size` 1 and covered the newline; it now sits at the end of the cell with
+  `size` 0. Autocompleted cells (missing from a row) sit at the end of the
+  line with `size` 0 instead of past it. Unicode whitespace before a row
+  (e.g. U+00A0, removed by `trim()` but not counted by `tShift`) no longer
+  moves its cells to the left. Header `inline` tokens have
+  `map` set to the header line instead of the delimiter line. Rendered HTML
+  is unchanged.
+- Positions of inline tokens whose lines a rule reads again with
+  `StateBlock#getLines` after they were pushed (e.g. a plugin probing earlier
+  lines): each call overwrote `lineOffsets` and `linePads` for its lines, and
+  inline parsing used the overwritten values. They are now saved before a
+  call overwrites them and written back before the token is parsed, so during
+  inline parsing the arrays (and `utils.getLineOffset` / `utils.getLinePad`)
+  hold the values of the token being parsed. Built-in rules never did this,
+  so positions without such plugins are unchanged. Values a rule writes
+  before a token is pushed still apply to tokens built without `getLines`
+  (tables): probe lines with `getLine`, `bMarks` and `eMarks`. Rendered HTML
+  is unchanged.
 - The `size` of a `fence` token without a closing marker (closed by the end
   of the document or of its container) ends at the end of the last line in
   its `map`, without the newline, like a closed fence. It used to end
