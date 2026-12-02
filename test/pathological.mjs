@@ -195,5 +195,12 @@ describe('Pathological sequences speed', () => {
     it('many images on one line', async () => {
       await test_linear('![x](u) ', 50000)
     })
+
+    // Inline positions need the line offsets of their container. Looking them
+    // up by scanning earlier block tokens for blockquotes (as in 14.1.2) made
+    // each text token cost O(block tokens), so long notes parsed in O(n^2).
+    it('many blocks with blockquotes', async () => {
+      await test_linear('# h\n\npara *em* `c` [l](u)\nline two\n\n- item\n\n> quote *q*\n> > nested\n\nafter\n\n', 2000)
+    })
   })
 })
