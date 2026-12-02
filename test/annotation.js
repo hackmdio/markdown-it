@@ -340,6 +340,20 @@ describe('Annotation', function () {
     assert.strictEqual(last.position + last.size, src.indexOf('b |') + 1)
   })
 
+  // Known limitation: the core `linkify` rule splits text spanning a `\|`
+  // after the mapping, with `position + index`
+  it('should still place links found without a protocol after an escaped pipe one character early', function () {
+    const linkify = require('../')({ linkify: true })
+    // a link with a protocol is found by the inline `linkify` rule: mapped
+    assert.deepStrictEqual(cellChildren('| a \\| b http://x.co c |\n|-|', 'a | b http://x.co c', linkify).filter(function (c) {
+      return c.indexOf('text ') === 0
+    }), ['text 2/7 a \\| b ', 'text 9/11 http://x.co', 'text 20/2  c'])
+    // without a protocol: one character early per `\|` before the link
+    assert.deepStrictEqual(cellChildren('| a \\| www.x.com b |\n|-|', 'a | www.x.com b', linkify).filter(function (c) {
+      return c.indexOf('text ') === 0
+    }), ['text 2/4 a \\|', 'text 6/9  www.x.co', 'text 15/2 m '])
+  })
+
   it('should keep 0-length table cell children before an escaped pipe', function () {
     // pushes an empty token before a `|` that starts a text run
     const marker = require('../')().use(function (m) {

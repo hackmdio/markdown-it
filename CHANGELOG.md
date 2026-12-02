@@ -46,7 +46,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `\|` (text, single line `code_inline`), `position + index` is still one
   character short per `\|` before the index: the text `a | x` of `a \| x`
   covers `a \| x` (`size` 6), but `position + 4` is the space before `x`.
-  This is no worse than in 14.2.0; mapping it needs a new field.
+  This is no worse than in 14.2.0; mapping it needs a new field. Also with
+  `linkify`: links found without a protocol (`www.x.com` in
+  `| a \| www.x.com b |`) and the text after them still start one character
+  early per `\|` before them, as in 14.2.0, since the core `linkify` rule
+  splits the text after the mapping. Links with a protocol are mapped.
 
 
 ## [14.2.0] - 2026-11-18
