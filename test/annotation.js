@@ -369,6 +369,191 @@ describe('Annotation', function () {
     assertTokenContent(src, cell, 'c')
   })
 
+  // `type position/size source` for each child of the cell whose content is `content`
+  function cellChildren (src, content, parser) {
+    const cell = (parser || md).parse(src, {}).find(function (t) { return t.type === 'inline' && t.content === content })
+    return cell.children.map(function (c) {
+      return c.type + ' ' + c.position + '/' + c.size + ' ' + src.slice(c.position, c.position + c.size)
+    })
+  }
+
+  it('should map the children of table cells after an escaped pipe', function () {
+    // a backslash belongs to the token that contains its `|`
+    assert.deepStrictEqual(cellChildren('| a | b *c* \\| *d* |\n|-|-|', 'b *c* | *d*'), [
+      'text 6/2 b ', 'em_open 8/1 *', 'text 9/1 c', 'em_close 10/1 *',
+      'text 11/4  \\| ', 'em_open 15/1 *', 'text 16/1 d', 'em_close 17/1 *'
+    ])
+    // code span: the HTML keeps `a|b`
+    const code = '| x | `a\\|b` y |\n|-|-|'
+    assert.deepStrictEqual(cellChildren(code, '`a|b` y'), ['code_inline 7/4 a\\|b', 'text 12/2  y'])
+    assert.include(md.render(code), '<code>a|b</code>')
+    // several in a cell, and at its start and end
+    assert.deepStrictEqual(cellChildren('| \\|a \\| *b*\\| \\| |\n|-|', '|a | *b*| |'), [
+      'text 2/7 \\|a \\| ', 'em_open 9/1 *', 'text 10/1 b', 'em_close 11/1 *', 'text 12/5 \\| \\|'
+    ])
+    // `\\|`: the escape rule turns the `\|` left in the content into `|`
+    assert.deepStrictEqual(cellChildren('| a \\\\| b |\n|-|', 'a \\| b'), [
+      'text 2/2 a ', 'text 4/3 \\\\|', 'text 7/2  b'
+    ])
+    // header and body, row without a leading `|`
+    const rows = 'h \\| *i* | j\n--|--\nk \\| *l* | m \\| n\n'
+    assert.deepStrictEqual(cellChildren(rows, 'h | *i*'), [
+      'text 0/5 h \\| ', 'em_open 5/1 *', 'text 6/1 i', 'em_close 7/1 *'
+    ])
+    assert.deepStrictEqual(cellChildren(rows, 'k | *l*'), [
+      'text 19/5 k \\| ', 'em_open 24/1 *', 'text 25/1 l', 'em_close 26/1 *'
+    ])
+    assert.deepStrictEqual(cellChildren(rows, 'm | n'), ['text 30/6 m \\| n'])
+    // Unicode whitespace before the row
+    assert.deepStrictEqual(cellChildren(' | a \\| *b* |\n|---|\n', 'a | *b*'), [
+      'text 3/5 a \\| ', 'em_open 8/1 *', 'text 9/1 b', 'em_close 10/1 *'
+    ])
+    // containers; a link with `\|` in its text (link_open and link_close have
+    // no position)
+    assert.deepStrictEqual(cellChildren('> | h \\| [l\\|k](u) @me |\n> |-|', 'h | [l|k](u) @me'), [
+      'text 4/5 h \\| ', 'link_open 4/0 ', 'text 10/4 l\\|k', 'link_close 4/0 ', 'text 18/4  @me'
+    ])
+    assert.deepStrictEqual(cellChildren('- x\n\n  | y |\n  |-|\n  | \\| *z* |\n', '| *z*'), [
+      'text 23/3 \\| ', 'em_open 26/1 *', 'text 27/1 z', 'em_close 28/1 *'
+    ])
+  })
+
+  it('should map the children of a table cell with many escaped pipes', function () {
+    // thousands of children and of `\|` in one cell: every child still maps
+    // to the source (the lookup of the pipes before a child is a binary search)
+    const count = 3000
+    const src = '| h |\n|-|\n| ' + '*a* \\| '.repeat(count) + 'b |\n'
+    const cell = md.parse(src, {}).filter(function (t) { return t.type === 'inline' })[1]
+    const children = cell.children
+    assert.strictEqual(children.filter(function (c) { return c.type === 'em_open' }).length, count)
+    children.forEach(function (c, i) {
+      const source = src.slice(c.position, c.position + c.size)
+      if (c.type === 'text') {
+        assert.strictEqual(source.replace(/\\\|/g, '|'), c.content, 'child ' + i)
+      } else {
+        assert.strictEqual(source, '*', 'child ' + i)
+      }
+    })
+    const last = children[children.length - 1]
+    assert.strictEqual(last.position + last.size, src.indexOf('b |') + 1)
+  })
+
+  // Known limitation: the core `linkify` rule splits text spanning a `\|`
+  // after the mapping, with `position + index`
+  it('should still place links found without a protocol after an escaped pipe one character early', function () {
+    const linkify = require('../')({ linkify: true })
+    // a link with a protocol is found by the inline `linkify` rule: mapped
+    assert.deepStrictEqual(cellChildren('| a \\| b http://x.co c |\n|-|', 'a | b http://x.co c', linkify).filter(function (c) {
+      return c.indexOf('text ') === 0
+    }), ['text 2/7 a \\| b ', 'text 9/11 http://x.co', 'text 20/2  c'])
+    // without a protocol: one character early per `\|` before the link
+    assert.deepStrictEqual(cellChildren('| a \\| www.x.com b |\n|-|', 'a | www.x.com b', linkify).filter(function (c) {
+      return c.indexOf('text ') === 0
+    }), ['text 2/4 a \\|', 'text 6/9  www.x.co', 'text 15/2 m '])
+  })
+
+  it('should keep 0-length table cell children before an escaped pipe', function () {
+    // pushes an empty token before a `|` that starts a text run
+    const marker = require('../')().use(function (m) {
+      m.inline.ruler.before('text', 'mark', function (state, silent) {
+        if (silent || state.pending || state.src.charCodeAt(state.pos) !== 0x7C/* | */) return false
+        const prev = state.tokens[state.tokens.length - 1]
+        if (prev && prev.type === 'mark' && prev.position === state.pos) return false
+        const token = state.push('mark', '', 0)
+        token.position = state.pos
+        token.size = 0
+        return false
+      })
+    })
+    // the empty token sits before the backslash, the text after it covers it
+    assert.deepStrictEqual(cellChildren('| *c*\\| d |\n|-|', '*c*| d', marker), [
+      'em_open 2/1 *', 'text 3/1 c', 'em_close 4/1 *', 'mark 5/0 ', 'text 5/4 \\| d'
+    ])
+    assert.deepStrictEqual(cellChildren('| *c*\\| d |\n|-|', '*c*| d'), [
+      'em_open 2/1 *', 'text 3/1 c', 'em_close 4/1 *', 'text 5/4 \\| d'
+    ])
+  })
+
+  // Known limitation: the bounds of a token spanning a `\|` include the
+  // backslash, but inside it `position + index` is one short per `\|` before
+  // the index (single line `code_inline` too). To change in 14.3.0.
+  it('should cover the backslash of an escaped pipe inside a table cell token', function () {
+    const src = '| a \\| x |\n|-|'
+    const text = md.parse(src, {}).find(function (t) { return t.type === 'inline' }).children[0]
+    assert.strictEqual(text.content, 'a | x')
+    assertTokenContent(src, text, 'a \\| x')
+    assert.strictEqual(src[text.position + text.content.indexOf('x')], ' ')
+  })
+
+  it('should map random table cells with escaped pipes back to the source', function () {
+    let seed = 11
+    function rnd (n) {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff
+      return (seed >>> 16) % n
+    }
+    function pick (list) { return list[rnd(list.length)] }
+    function unescapePipes (str) { return str.replace(/\\\|/g, '|') }
+    const words = [
+      'a', 'b\\|c', '\\|', '`d\\|e`', '*f\\|g*', '[h\\|i](j)', '\\\\|', '**k** \\| l',
+      '*m*\\|', 'n \\| `o`', '&amp;\\|', '\\|*p*', '`q` r', '~~s\\|~~ t', '<u\\|v>'
+    ]
+    const containers = [
+      { head: '', rest: '' }, { head: '', rest: '> ' }, { head: '- x\n\n', rest: '  ' },
+      { head: '1. x\n\n', rest: '   ' }, { head: '> - x\n>\n', rest: '>   ' }
+    ]
+    const parsers = [md, require('../')({ typographer: true, linkify: true }), require('../')('commonmark').enable('table')]
+    let checked = 0
+
+    for (let n = 0; n < 600; n++) {
+      const container = pick(containers)
+      const columnCount = rnd(3) + 1
+      let src = container.head
+      for (let r = 0; r < 4; r++) {
+        const lead = rnd(2) === 0 || columnCount === 1
+        const cells = []
+        for (let c = 0; c < columnCount; c++) {
+          cells.push(r === 1 ? '---' : ' '.repeat(rnd(2)) + pick(words) + (rnd(2) ? ' ' + pick(words) : '') + ' '.repeat(rnd(2)))
+        }
+        src += container.rest + (rnd(6) === 0 ? ' ' : '') + (lead ? '|' : '') + cells.join('|') + (rnd(2) ? '|' : '') + '\n'
+      }
+
+      parsers.forEach(function (parser) {
+        const tokens = parser.parse(src, {})
+        tokens.forEach(function (inline, i) {
+          if (inline.type !== 'inline' || !/^t[hd]_open$/.test(tokens[i - 1].type)) return
+          // backslashes dropped before a `|` of the cell
+          const dropped = []
+          const end = inline.position + inline.size + inline.content.split('|').length - 1
+          for (let b = inline.position; b < end; b++) {
+            if (src[b] === '\\' && src[b + 1] === '|') dropped.push(b)
+          }
+          function contentIndex (pos) {
+            return pos - inline.position - dropped.filter(function (b) { return b < pos }).length
+          }
+
+          inline.children.forEach(function (child) {
+            const label = JSON.stringify(src) + ' ' + child.type + '@' + child.position
+            if (!child.size) return
+            const from = child.position
+            const to = child.position + child.size
+            // never between a dropped backslash and its `|`
+            assert.notInclude(dropped, from - 1, label)
+            assert.notInclude(dropped, to - 1, label)
+            assert.isAtLeast(from, inline.position, label)
+            assert.isAtMost(to, end, label)
+            const source = unescapePipes(src.slice(from, to))
+            assert.strictEqual(source, inline.content.slice(contentIndex(from), contentIndex(to)), label)
+            if ((child.type === 'text' || child.type === 'code_inline') && !/[\\&]/.test(source)) {
+              assert.strictEqual(source, child.content, label)
+            }
+            checked++
+          })
+        })
+      })
+    }
+    assert.isAbove(checked, 10000)
+  })
+
   // One string per cell of each row: 'open position/size inline position
   // close position/size L<inline map[0]>'
   function tableCells (src) {

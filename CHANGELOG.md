@@ -47,6 +47,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `code_block` tokens, which are absolute offsets like `token.position`. It
   shifted only `position` (`` > ```\n> code\n> ``` `` with an offset of 18 gave
   `[8]` instead of `[26]`). Without an offset, nothing changes.
+- Positions of the inline children of table cells containing `\|`. The table
+  rule drops the backslash before parsing the cell, so children after a `\|`
+  started one character too early per `\|`, and children spanning one were
+  one character too short (`| a | b *c* \| *d* |` put the second `em_open` on
+  the space before `*d*`, and the text `' | '` had `size` 3). The backslash
+  now belongs to the token that contains its `|` (that text starts on the
+  space before the backslash, `size` 4); a 0-length token right before a `\|`
+  stays before the backslash. Only cells made by the built-in table rule are
+  mapped; the `inline` token itself keeps `size` equal to `content.length`.
+  Children spanning a `\|` now have a `size` larger than their
+  `content.length` (as escapes and entities do), and `text_join` keeps them
+  separate. Rendered HTML is unchanged. Known limitation: inside a token spanning a
+  `\|` (text, single line `code_inline`), `position + index` is still one
+  character short per `\|` before the index: the text `a | x` of `a \| x`
+  covers `a \| x` (`size` 6), but `position + 4` is the space before `x`.
+  This is no worse than in 14.2.0; mapping it needs a new field. Also with
+  `linkify`: links found without a protocol (`www.x.com` in
+  `| a \| www.x.com b |`) and the text after them still start one character
+  early per `\|` before them, as in 14.2.0, since the core `linkify` rule
+  splits the text after the mapping. Links with a protocol are mapped.
 
 ### Documentation
 - The `size` of the `inline` token of paragraphs and setext headings is the
