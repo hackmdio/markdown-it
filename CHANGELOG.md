@@ -35,6 +35,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   source position right after the last content character. It was short by
   the container markers dropped before later lines (`> a\n> b` gave 5
   instead of 7). Rendered HTML is unchanged.
+- The `size` of a `fence` token without a closing marker (closed by the end
+  of the document or of its container) ends at the end of the last line in
+  its `map`, without the newline, like a closed fence. It used to end
+  wherever the closing marker search stopped: short of the last line
+  (`` ```\nx\ny `` gave 6 instead of 7) or past its newline. `position`,
+  `content`, `map`, `meta` and rendered HTML are unchanged.
 
 ### Documentation
 - The `size` of the `inline` token of paragraphs and setext headings is the
