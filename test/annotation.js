@@ -832,12 +832,12 @@ describe('Annotation', function () {
     }
     const plain = require('../')()
     const sources = [
-      '> ```\n> code\n> ```', // DEV-3267: [8] instead of [26] with an offset of 18
+      '> ```\n> code\n> ```', // [8] instead of [26] with an offset of 18 before the fix
       '```\na\nb\n```\n',
       '>     a\n>     b\n',
       '- a\n\n\t\tb\n'
     ]
-    const front = '---\ntitle: x\n---\n\n' // 18 characters, as in DEV-3267
+    const front = '---\ntitle: x\n---\n\n' // a front matter of 18 characters
     sources.forEach(function (src) {
       const expected = findCode(plain.parse(src, {}))
       ;[undefined, 0, front.length].forEach(function (offset) {
