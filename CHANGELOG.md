@@ -31,12 +31,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before a token is pushed still apply to tokens built without `getLines`
   (tables): probe lines with `getLine`, `bMarks` and `eMarks`. Rendered HTML
   is unchanged.
+- `paragraph_close.position` of multi-line paragraphs in containers is the
+  source position right after the last content character. It was short by
+  the container markers dropped before later lines (`> a\n> b` gave 5
+  instead of 7). Rendered HTML is unchanged.
 - The `size` of a `fence` token without a closing marker (closed by the end
   of the document or of its container) ends at the end of the last line in
   its `map`, without the newline, like a closed fence. It used to end
   wherever the closing marker search stopped: short of the last line
   (`` ```\nx\ny `` gave 6 instead of 7) or past its newline. `position`,
   `content`, `map`, `meta` and rendered HTML are unchanged.
+
+### Documentation
+- The `size` of the `inline` token of paragraphs and setext headings is the
+  length of its `content`, not of its source (unchanged).
 
 
 ## [14.2.0] - 2026-11-18
