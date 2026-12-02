@@ -1409,7 +1409,7 @@ describe('Annotation with rules calling getLines again', function () {
   }
 
   // `lineOffsets` of each inline token, read from the block state during
-  // inline parsing (as plugins of hackmd-production do).
+  // inline parsing (as plugins reading `state.env.state_block` do).
   function recordOffsets (md, record) {
     md.inline.ruler.before('text', 'record_offsets', function (state, silent) {
       if (!silent) {
@@ -1465,7 +1465,7 @@ describe('Annotation with rules calling getLines again', function () {
       textMapsToSource(src, probed.parse(src, {}))
       assert.deepStrictEqual(positions(probed.parse(src, {})), positions(plain.parse(src, {})), JSON.stringify(src))
     })
-    // the first example of DEV-3364
+    // a paragraph in a blockquote, probed from a later line
     const tokens = probed.parse('> a\n> b *c*\n\nnext', {})
     assert.deepStrictEqual(tokens[2].children.map(function (t) { return t.content + '@' + t.position }),
       ['a@2', '@3', 'b @6', '@8', 'c@9', '@10'])
