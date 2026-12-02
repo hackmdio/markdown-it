@@ -917,8 +917,8 @@ describe('Annotation', function () {
   })
 
   it('should keep the inline size of paragraphs and setext headings as the content length', function () {
-    // hackmd-production computes GitHub alert titles in content coordinates
-    // from the inline position and size
+    // plugins map content coordinates to the source from the inline position
+    // and size (e.g. to locate a title on the first line of a blockquote)
     const md = require('../')()
     ;['> [!NOTE]\n> b *c* d\n> e', '> a\n> b\n> ---'].forEach(function (src) {
       const inline = md.parse(src, {}).find(function (t) { return t.type === 'inline' })
