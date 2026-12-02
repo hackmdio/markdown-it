@@ -95,7 +95,7 @@ describe('Annotation', function () {
   it('should annotate unclosed fences up to the end of their last line', function () {
     // [src, position, covered source]
     const cases = [
-      // DEV-3424 examples
+      // closed by the end of the document or of their container
       ['```\nx\ny', 0, '```\nx\ny'],
       ['> ```\n> x\n> y', 2, '```\n> x\n> y'],
       ['- ```\n  x\n  y', 2, '```\n  x\n  y'],
