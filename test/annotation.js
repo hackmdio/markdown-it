@@ -277,6 +277,25 @@ describe('Annotation', function () {
     ].forEach(assertTextTokens)
   })
 
+  it('should pin text positions inside, nested in and after blockquotes', function () {
+    // [content, position, size] of every non-empty text child
+    [
+      ['> a *b*\n> c\n', [['a ', 2, 2], ['b', 5, 1], ['c', 10, 1]]],
+      ['> > a\n> > b\n>\n> c\n', [['a', 4, 1], ['b', 10, 1], ['c', 16, 1]]],
+      ['> - a\n>   b\n', [['a', 4, 1], ['b', 10, 1]]],
+      ['> a\n\nb *c*\n\n> d\n', [['a', 2, 1], ['b ', 5, 2], ['c', 8, 1], ['d', 14, 1]]],
+      ['> [!NOTE]\n> a\n\nb\n', [['[!NOTE]', 2, 7], ['a', 12, 1], ['b', 15, 1]]]
+    ].forEach(function ([src, expected]) {
+      const actual = []
+      md.parse(src, {}).forEach(function (token) {
+        (token.children || []).forEach(function (child) {
+          if (child.type === 'text' && child.content) actual.push([child.content, child.position, child.size])
+        })
+      })
+      assert.deepEqual(actual, expected, JSON.stringify(src))
+    })
+  })
+
   it('should annotate inline tokens on every line of a container', function () {
     const mdLinkify = require('../')({ linkify: true, html: true })
     const markers = { em_open: '*', strong_open: '**', s_open: '~~', image: '![', link_open: '<' }
