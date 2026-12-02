@@ -68,6 +68,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   early per `\|` before them, as in 14.2.0, since the core `linkify` rule
   splits the text after the mapping. Links with a protocol are mapped.
 
+### Performance
+- `StateInline` defines the `pending` getter and setter once on its
+  prototype instead of on every instance. Each instance had its own
+  accessor functions, which slowed down every access to `state.pending`.
+  Rendering the benchmark samples takes about half the time (geometric
+  mean -54%; inline samples -29% to -79%, block samples unchanged to
+  -76%). The per-instance accessor dates from fork PR #8 (2023), so
+  rendering is also about twice as fast as before the source positions of
+  #22. Reading and writing `state.pending` (including from plugins)
+  behaves as before; it is no longer an own property of the instance.
+  HTML and every token field are unchanged.
+
 ### Documentation
 - The `size` of the `inline` token of paragraphs and setext headings is the
   length of its `content`, not of its source (unchanged).
