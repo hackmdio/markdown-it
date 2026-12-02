@@ -31,6 +31,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before a token is pushed still apply to tokens built without `getLines`
   (tables): probe lines with `getLine`, `bMarks` and `eMarks`. Rendered HTML
   is unchanged.
+- `paragraph_close.position` of multi-line paragraphs in containers is the
+  source position right after the last content character. It was short by
+  the container markers dropped before later lines (`> a\n> b` gave 5
+  instead of 7). Rendered HTML is unchanged.
+- The `size` of a `fence` token without a closing marker (closed by the end
+  of the document or of its container) ends at the end of the last line in
+  its `map`, without the newline, like a closed fence. It used to end
+  wherever the closing marker search stopped: short of the last line
+  (`` ```\nx\ny `` gave 6 instead of 7) or past its newline. `position`,
+  `content`, `map`, `meta` and rendered HTML are unchanged.
+- The `positionOffset` of the core `inline` rule (e.g.
+  `md.core.ruler.at('inline', state => inline(state, 18))` to account for a
+  stripped front matter) also shifts `meta.srcLineStarts` of `fence` and
+  `code_block` tokens, which are absolute offsets like `token.position`. It
+  shifted only `position` (`` > ```\n> code\n> ``` `` with an offset of 18 gave
+  `[8]` instead of `[26]`). Without an offset, nothing changes.
 - Positions of the inline children of table cells containing `\|`. The table
   rule drops the backslash before parsing the cell, so children after a `\|`
   started one character too early per `\|`, and children spanning one were
@@ -51,6 +67,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `| a \| www.x.com b |`) and the text after them still start one character
   early per `\|` before them, as in 14.2.0, since the core `linkify` rule
   splits the text after the mapping. Links with a protocol are mapped.
+
+### Documentation
+- The `size` of the `inline` token of paragraphs and setext headings is the
+  length of its `content`, not of its source (unchanged).
+- A custom core `block` rule must store the return value of
+  `md.block.parse` as `state.blockState`, as the built-in rule does:
+  `utils.getLineOffset` and `utils.getLinePad` read the line offsets from
+  it. Without it (e.g. a rule written for upstream markdown-it) they return
+  0 without an error, and inline positions after the first line of a
+  container are off (`em_open` of `> a\n> b *c*` at 6 instead of 8).
+  Behavior is unchanged.
+- `zwspIndent`: the U+200B prepended to a code line stand for every source
+  character stripped before the line text within its container, not only
+  the indent. On the first line of a list item that starts with an indented
+  code block, they include the list marker and the spaces after it, for
+  each list item opened on that line: `-\t  s` and `-     s` give 4 and 6
+  U+200B, the first one standing for `-`. Blockquote markers (`>`) are
+  never included. The 14.1.3 and 14.2.0 notes said container markers were
+  not included. The number of U+200B, `meta.srcLineStarts` and the mapping
+  rule are unchanged.
 
 
 ## [14.2.0] - 2026-11-18

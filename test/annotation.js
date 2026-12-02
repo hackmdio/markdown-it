@@ -86,6 +86,104 @@ describe('Annotation', function () {
     assert.strictEqual(tokens[4].size, 9)
   })
 
+  function fenceToken (src) {
+    const fences = md.parse(src, {}).filter(t => t.type === 'fence')
+    assert.strictEqual(fences.length, 1, JSON.stringify(src))
+    return fences[0]
+  }
+
+  it('should annotate unclosed fences up to the end of their last line', function () {
+    // [src, position, covered source]
+    const cases = [
+      // closed by the end of the document or of their container
+      ['```\nx\ny', 0, '```\nx\ny'],
+      ['> ```\n> x\n> y', 2, '```\n> x\n> y'],
+      ['- ```\n  x\n  y', 2, '```\n  x\n  y'],
+      ['> ```\n> x\n\ny', 2, '```\n> x'], // closed by the end of the blockquote
+      ['- ```\n  x\ny', 2, '```\n  x'], // closed by a line with less indent
+      ['```\nx\n``` y', 0, '```\nx\n``` y'], // not a valid closing marker
+      // only the opening line
+      ['```', 0, '```'],
+      ['```\n', 0, '```'],
+      ['```js', 0, '```js'],
+      ['```js\n', 0, '```js'],
+      // other cases
+      ['~~~\nx\ny', 0, '~~~\nx\ny'],
+      ['```\nx\ny\n', 0, '```\nx\ny'],
+      ['`````\nx\n```', 0, '`````\nx\n```'], // closing marker too short
+      ['> ```\n> x\n>\n> y\n\nz', 2, '```\n> x\n>\n> y'],
+      ['- ```\n  x\n- b', 2, '```\n  x'], // closed by the next list item
+      // trailing blank lines are in `map`, so the fence ends where the last
+      // one starts
+      ['```\nx\ny\n\n', 0, '```\nx\ny\n'],
+      ['```\n\n', 0, '```\n']
+    ]
+
+    for (const [src, position, covered] of cases) {
+      const token = fenceToken(src)
+      assert.strictEqual(token.position, position, JSON.stringify(src))
+      assertTokenContent(src, token, covered)
+    }
+  })
+
+  it('should keep the positions of closed fences', function () {
+    // [src, position, size]
+    const cases = [
+      ['```\nx\n```\n', 0, 9],
+      ['~~~\nx\n~~~', 0, 9],
+      ['```js\nx\n```  \n\nz', 0, 13],
+      ['> ```\n> x\n> ```', 2, 13],
+      ['- ```\n  x\n  ```\n- b', 2, 13],
+      ['```\nx\n`````', 0, 11]
+    ]
+
+    for (const [src, position, size] of cases) {
+      const token = fenceToken(src)
+      assert.strictEqual(token.position, position, JSON.stringify(src))
+      assert.strictEqual(token.size, size, JSON.stringify(src))
+    }
+  })
+
+  it('should end every fence at the end of the last line in its map', function () {
+    const wrappers = [
+      s => s,
+      s => s.replace(/^/gm, '> '),
+      s => '- ' + s.replace(/\n/g, '\n  '),
+      s => '1. ' + s.replace(/\n/g, '\n   '),
+      s => '> - ' + s.replace(/\n/g, '\n>   ')
+    ]
+    const bodies = [
+      '```\nx\ny',
+      '~~~ info\na\n\nb\n',
+      '```\nx\n``` y\nz',
+      '````\nx\n```\n',
+      '```\nx\n\n\n',
+      // closed fences already end at the end of their closing line
+      '```\nx\n```'
+    ]
+    const tails = ['', '\n', '\n\nafter', '\nafter']
+    let checked = 0
+
+    for (const wrap of wrappers) {
+      for (const body of bodies) {
+        for (const tail of tails) {
+          const src = wrap(body) + tail
+          const tokens = md.parse(src, {})
+          for (const token of tokens) {
+            if (token.type !== 'fence') continue
+            const lines = src.split('\n')
+            const last = token.map[1] - 1
+            const lineEnd = lines.slice(0, last + 1).join('\n').length
+            assert.strictEqual(token.position + token.size, lineEnd, JSON.stringify(src))
+            checked++
+          }
+        }
+      }
+    }
+
+    assert.isAbove(checked, 50)
+  })
+
   it('should annotate tables', function () {
     const src = 'Test:\n\n' +
               ' | Type | Message |\n' +
@@ -1008,6 +1106,38 @@ describe('Annotation', function () {
     })
   })
 
+  it('should shift srcLineStarts with the positionOffset of the core inline rule', function () {
+    function withOffset (offset) {
+      const md2 = require('../')()
+      const inline = md2.core.ruler.__rules__[md2.core.ruler.__find__('inline')].fn
+      md2.core.ruler.at('inline', function (state) { return inline(state, offset) })
+      return md2
+    }
+    const plain = require('../')()
+    const sources = [
+      '> ```\n> code\n> ```', // [8] instead of [26] with an offset of 18 before the fix
+      '```\na\nb\n```\n',
+      '>     a\n>     b\n',
+      '- a\n\n\t\tb\n'
+    ]
+    const front = '---\ntitle: x\n---\n\n' // a front matter of 18 characters
+    sources.forEach(function (src) {
+      const expected = findCode(plain.parse(src, {}))
+      ;[undefined, 0, front.length].forEach(function (offset) {
+        const token = findCode(withOffset(offset).parse(src, {}))
+        const shift = offset || 0
+        assert.strictEqual(token.position, expected.position + shift, JSON.stringify(src))
+        assert.deepStrictEqual(token.meta.srcLineStarts,
+          expected.meta.srcLineStarts.map(function (s) { return s + shift }), JSON.stringify(src))
+        assert.deepStrictEqual(token.meta.indentZwsp, expected.meta.indentZwsp)
+        assert.deepStrictEqual(token.meta.srcLinePads, expected.meta.srcLinePads)
+        // shifted offsets map to the source with the front matter put back
+        if (offset) assertCodeMapsToSource(front + src, token, JSON.stringify(src))
+      })
+    })
+    assert.deepStrictEqual(findCode(withOffset(18).parse(sources[0], {})).meta.srcLineStarts, [26])
+  })
+
   it('should map U+200B on a line with a partially consumed tab to the stripped indent', function () {
     const src = '- a\n\n  ```\n\tfoo\n  ```\n'
     const token = findCode(require('../')().parse(src, {}))
@@ -1020,6 +1150,44 @@ describe('Annotation', function () {
     assert.strictEqual(codeSourceOffset(token, 0, 1), tab)
     assert.strictEqual(codeSourceOffset(token, 0, 2), tab)
     assert.strictEqual(codeSourceOffset(token, 0, 3), tab + 1)
+  })
+
+  it('should map U+200B on the first line of a list item to its list marker', function () {
+    const clean = require('../')({ zwspIndent: false })
+    // [source, source characters the U+200B stand for, srcLineStarts with
+    // zwspIndent, without]: the list marker is included on the first line of
+    // a list item starting with an indented code block, a blockquote marker is not
+    ;[
+      ['-\t  s', '-\t  ', 0, 4],
+      ['-     s', '-     ', 0, 6],
+      ['1)\t\ts', '1)\t\t', 0, 3], // the second tab is partially consumed
+      ['- -     s', '- -     ', 0, 8], // both list markers
+      ['> -     s', '-     ', 2, 8],
+      ['- >     s', '    ', 4, 8]
+    ].forEach(function (c) {
+      const src = c[0]
+      const label = JSON.stringify(src)
+      const token = findCode(md.parse(src, {}))
+      assert.strictEqual(token.type, 'code_block', label)
+      assert.deepStrictEqual(token.meta.indentZwsp, [c[1].length], label)
+      assert.deepStrictEqual(token.meta.srcLineStarts, [c[2]], label)
+      const line = token.content.split('\n')[0]
+      let stood = ''
+      for (let k = 0; k < line.length; k++) {
+        const at = codeSourceOffset(token, 0, k)
+        if (k < c[1].length) {
+          assert.strictEqual(line[k], '\u200B', label)
+          stood += src[at]
+        } else if (line[k] !== ' ' || src[at] !== '\t') {
+          assert.strictEqual(src[at], line[k], label + ' col ' + k)
+        }
+      }
+      assert.strictEqual(stood, c[1], label)
+      assertRealLineStarts(src, token, label)
+      const cleanToken = findCode(clean.parse(src, {}))
+      assert.deepStrictEqual(cleanToken.meta.srcLineStarts, [c[3]], label)
+      assertCodeMapsToSource(src, cleanToken, label)
+    })
   })
 
   it('should map every character of generated code blocks to the source', function () {
@@ -1060,6 +1228,117 @@ describe('Annotation', function () {
         })
       })
     }
+  })
+
+  // `paragraph_close.position` is the source position right after the last
+  // character of the paragraph content, in the source line of that character.
+  function assertParagraphCloses (src, tokens, message) {
+    let count = 0
+    tokens.forEach(function (token, i) {
+      if (token.type !== 'paragraph_close') return
+      const inline = tokens[i - 1]
+      assert.strictEqual(inline.type, 'inline', message)
+      const content = inline.content
+      if (content.length === 0) return
+      count++
+      const close = token.position
+      const last = content[content.length - 1]
+      assert.strictEqual(src[close - 1], last, message + ' close ' + close)
+      assert.isTrue(src.slice(inline.position, close).endsWith(last), message)
+      // the source line of the last character of the content
+      const line = inline.map[0] + content.split('\n').length - 1
+      assert.strictEqual(src.slice(0, close - 1).split('\n').length - 1, line, message + ' line')
+    })
+    return count
+  }
+
+  it('should end paragraph_close after the content of multi-line paragraphs in containers', function () {
+    const md = require('../')()
+    const cases = [
+      ['> a\n> b *c* d\n> e', 17],
+      ['> > a\n> > b\n> > c', 17],
+      ['> a\nb lazy\n> c', 14],
+      ['- > a\n  > b', 11],
+      ['> [!NOTE]\n> b *c* d\n> e', 23]
+    ]
+    cases.forEach(function (c) {
+      const tokens = md.parse(c[0], {})
+      const close = tokens.find(function (t) { return t.type === 'paragraph_close' })
+      assert.strictEqual(close.position, c[1], JSON.stringify(c[0]))
+      assertParagraphCloses(c[0], tokens, JSON.stringify(c[0]))
+    })
+  })
+
+  it('should keep the inline size of paragraphs and setext headings as the content length', function () {
+    // plugins map content coordinates to the source from the inline position
+    // and size (e.g. to locate a title on the first line of a blockquote)
+    const md = require('../')()
+    ;['> [!NOTE]\n> b *c* d\n> e', '> a\n> b\n> ---'].forEach(function (src) {
+      const inline = md.parse(src, {}).find(function (t) { return t.type === 'inline' })
+      assert.strictEqual(inline.size, inline.content.length, JSON.stringify(src))
+    })
+  })
+
+  it('should end paragraph_close after the last content character, not trimmed whitespace', function () {
+    const md = require('../')()
+    const cases = [
+      // nested blockquotes, also with lazy lines
+      ['> > a\n> > b *c*\n> > d\n', 21],
+      ['> > a\n> b\nc\n', 11],
+      ['> > > a\n> > > b\n', 15],
+      // blockquotes in lists, lists in blockquotes
+      ['- > a\n  > b\n  > c\n', 17],
+      ['1. > a\n   > b\n', 13],
+      ['> - a\n>   b\n>   c\n', 17],
+      ['-\n  > b\n  > c\n', 13],
+      // lazy continuation lines
+      ['> a\nb\nc\n', 7],
+      ['> a\n    b\n> c\n', 13],
+      // trailing whitespace on the last line and on whole trailing lines
+      ['> a\n> b   \n', 7],
+      ['> a\n> b  \n> \u00a0\n', 7],
+      ['> a\n> b\n> \u00a0 \u00a0\n> \u00a0\n', 7],
+      ['a\nb\u00a0\n\u00a0\n', 3],
+      // whole lines of U+00A0 at the start
+      ['> \u00a0\n> a\n> b\n', 11],
+      ['- \u00a0\n  \u00a0\n  a *b*\n  c\n', 19],
+      ['\u00a0\n\u00a0\na\nb\n', 7],
+      // tabs, also partially consumed ones
+      ['>\ta\n>\tb\n', 7],
+      ['> a\n>\t\tb\n', 8],
+      ['- a\n\tb\n', 6],
+      ['- > a\n\t> b\n', 10],
+      ['>  a\n>\t\t  b\t\n', 11]
+    ]
+    cases.forEach(function (c) {
+      const tokens = md.parse(c[0], {})
+      const close = tokens.find(function (t) { return t.type === 'paragraph_close' })
+      assert.strictEqual(close.position, c[1], JSON.stringify(c[0]))
+      assert.isAbove(assertParagraphCloses(c[0], tokens, JSON.stringify(c[0])), 0)
+    })
+  })
+
+  it('should end paragraph_close after the content of generated paragraphs', function () {
+    let seed = 7
+    function rnd (n) {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff
+      return (seed >>> 16) % n
+    }
+    function pick (list) { return list[rnd(list.length)] }
+    const texts = ['a', 'b *c* d', 'e  ', 'f\t', 'g\u00a0', '\u00a0', '\u00a0 \u00a0', ' h', '\ti', '`j`', 'k\\']
+    const prefixes = ['', '> ', '>', '>\t', '> > ', '- ', '  ', '\t', '> - ', '>   ', '- > ', '  > ']
+    const mds = [require('../')(), require('../')({ zwspIndent: false })]
+    let checked = 0
+
+    for (let n = 0; n < 400; n++) {
+      const lines = []
+      for (let i = rnd(5) + 1; i > 0; i--) lines.push(pick(prefixes) + pick(texts))
+      const src = lines.join('\n') + pick(['', '\n'])
+      mds.forEach(function (md) {
+        checked += assertParagraphCloses(src, md.parse(src, {}), JSON.stringify(src))
+      })
+    }
+    assert.isAbove(checked, 400)
   })
 })
 
