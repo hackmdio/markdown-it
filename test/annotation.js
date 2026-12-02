@@ -320,6 +320,26 @@ describe('Annotation', function () {
     ])
   })
 
+  it('should map the children of a table cell with many escaped pipes', function () {
+    // thousands of children and of `\|` in one cell: every child still maps
+    // to the source (the lookup of the pipes before a child is a binary search)
+    const count = 3000
+    const src = '| h |\n|-|\n| ' + '*a* \\| '.repeat(count) + 'b |\n'
+    const cell = md.parse(src, {}).filter(function (t) { return t.type === 'inline' })[1]
+    const children = cell.children
+    assert.strictEqual(children.filter(function (c) { return c.type === 'em_open' }).length, count)
+    children.forEach(function (c, i) {
+      const source = src.slice(c.position, c.position + c.size)
+      if (c.type === 'text') {
+        assert.strictEqual(source.replace(/\\\|/g, '|'), c.content, 'child ' + i)
+      } else {
+        assert.strictEqual(source, '*', 'child ' + i)
+      }
+    })
+    const last = children[children.length - 1]
+    assert.strictEqual(last.position + last.size, src.indexOf('b |') + 1)
+  })
+
   it('should keep 0-length table cell children before an escaped pipe', function () {
     // pushes an empty token before a `|` that starts a text run
     const marker = require('../')().use(function (m) {
