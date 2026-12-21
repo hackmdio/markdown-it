@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
-## [14.2.1] - Unreleased
+## [14.2.1] - 2026-12-21
 ### Fixed
 - Positions of table cells (`th_open`/`td_open`, `inline`, `th_close`/`td_close`)
   in rows without a leading or trailing `|`. Without a leading `|`, every
